@@ -86,6 +86,18 @@ export async function handleVote({ slug, socketId, prevSelections, newSelections
   toAdd.forEach((opt) => pipeline.hincrby(votesKey(slug), opt, 1));
   await pipeline.exec();
 
+  // Clamp negatives to 0 (can happen when same option voted from multiple tabs)
+  const currentVotes = await getVotes(slug);
+  const clampPipeline = redis.pipeline();
+  let needsClamp = false;
+  Object.entries(currentVotes).forEach(([opt, val]) => {
+    if (parseInt(val) < 0) {
+      clampPipeline.hset(votesKey(slug), opt, "0");
+      needsClamp = true;
+    }
+  });
+  if (needsClamp) await clampPipeline.exec();
+
   // Set rate limit timestamp
   await redis.set(rlKey, String(now), "PX", RATE_LIMIT_MS);
 
