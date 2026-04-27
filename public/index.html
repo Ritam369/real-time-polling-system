@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-time Polling</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" />
+  </head>
+  <body>
+    <div class="page-wrapper">
+      <header class="site-header">
+        <span class="logo">⚡ LivePoll</span>
+        <span class="master-badge" id="masterBadge"></span>
+      </header>
+
+      <main class="create-section">
+        <h1 class="section-title">Create a Poll</h1>
+
+        <form id="pollForm" class="poll-form" autocomplete="off">
+          <div class="form-group">
+            <label for="pollTitle">Poll Question</label>
+            <input type="text" id="pollTitle" placeholder="Ask something..." required />
+          </div>
+
+          <div class="form-group">
+            <label>Options</label>
+            <div id="optionsContainer" class="options-container">
+              <div class="option-row">
+                <input type="text" class="option-input" placeholder="Option 1" required />
+              </div>
+              <div class="option-row">
+                <input type="text" class="option-input" placeholder="Option 2" required />
+              </div>
+            </div>
+            <button type="button" id="addOptionBtn" class="btn btn-ghost btn-sm">+ Add Option</button>
+          </div>
+
+          <div class="form-group form-row">
+            <div class="toggle-group">
+              <label class="toggle-label">
+                <input type="checkbox" id="isMultiple" />
+                <span class="toggle-track"></span>
+                <span>Allow multiple choices</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="windowSecs">
+              Poll Duration (seconds)
+              <span class="optional-hint" title="Optional – defaults to 60 seconds">ⓘ optional</span>
+            </label>
+            <input type="number" id="windowSecs" placeholder="Default: 60" min="5" />
+          </div>
+
+          <div class="form-group">
+            <label for="pollSlug">
+              Short Name for Live Link
+              <span class="optional-hint" title="Optional – a random ID will be used if left blank">ⓘ optional</span>
+            </label>
+            <input type="text" id="pollSlug" placeholder="e.g. react-quiz" />
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="createBtn">Create Poll & Get Link</button>
+        </form>
+
+        <div id="liveLinkBox" class="live-link-box hidden">
+          <p class="live-link-label">Your live poll link:</p>
+          <div class="live-link-row">
+            <a id="liveLinkAnchor" href="#" target="_blank" class="live-link-text"></a>
+            <button class="btn btn-ghost btn-sm" id="copyLinkBtn">Copy</button>
+          </div>
+          <button class="btn btn-primary btn-sm" id="newPollBtn">+ Create Another Poll</button>
+        </div>
+      </main>
+
+      <section class="history-section" id="historySection">
+        <h2 class="section-title">Your Previous Polls</h2>
+        <div id="historyGrid" class="history-grid"></div>
+      </section>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <script src="/index.js"></script>
+  </body>
+</html>

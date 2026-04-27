@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LivePoll</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css" />
+  </head>
+  <body>
+    <div class="page-wrapper">
+      <header class="site-header">
+        <span class="logo">⚡ LivePoll</span>
+        <div id="timerBox" class="timer-box hidden">
+          <span class="timer-icon">⏱</span>
+          <span id="timerDisplay">--</span>
+        </div>
+      </header>
+
+      <main id="pollMain" class="poll-main">
+        <div id="loadingState" class="state-msg">Connecting...</div>
+
+        <!-- Active poll view -->
+        <div id="activeView" class="hidden">
+          <h1 id="pollQuestion" class="poll-question"></h1>
+          <p id="pollSubtitle" class="poll-subtitle"></p>
+
+          <div id="optionsWrapper" class="options-wrapper">
+            <!-- options injected by JS -->
+          </div>
+        </div>
+
+        <!-- Results view -->
+        <div id="resultsView" class="hidden">
+          <div class="results-header">
+            <span class="results-badge">Poll Ended</span>
+            <h1 id="resultQuestion" class="poll-question"></h1>
+          </div>
+          <div id="resultsWrapper" class="results-wrapper">
+            <!-- results injected by JS -->
+          </div>
+          <div class="results-footer">
+            <a href="/" class="btn btn-primary">Make Your Own Poll</a>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="/poll.js"></script>
+  </body>
+</html>
