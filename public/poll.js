@@ -3,7 +3,8 @@ const socket = io();
 
 let pollData = null;
 let votes = {};
-let mySelections = [];
+let mySelections = [];  // UI only — reflects what this socket has selected
+let rateLocked = false; // single answer: locked during 2s rate limit window
 let timerInterval = null;
 let pollEnded = false;
 
@@ -50,8 +51,21 @@ socket.on("vote:update", (updatedVotes) => {
   updateVoteCounts();
 });
 
+// Server confirms vote was accepted — update local selection state
+socket.on("vote:accepted", ({ option, action }) => {
+  if (action === "add") {
+    if (!mySelections.includes(option)) mySelections.push(option);
+  } else if (action === "remove") {
+    mySelections = mySelections.filter((o) => o !== option);
+  } else if (action === "swap") {
+    mySelections = [option];
+  }
+  updateSelectedState();
+});
+
 socket.on("vote:ratelimited", () => {
-  toast("⏳ Please wait 2 seconds before changing your choice.", true);
+  toast("⏳ Please wait before changing your choice.", true);
+  // Server rejected — keep UI locked until 2s window expires (already counting down)
 });
 
 socket.on("poll:ended", (finalVotes) => {
@@ -107,23 +121,19 @@ function handleOptionChange(e) {
 function handleOptionClick(option) {
   if (pollEnded || !pollData) return;
 
-  const prevSelections = [...mySelections];
-
   if (pollData.isMultiple) {
-    if (mySelections.includes(option)) {
-      mySelections = mySelections.filter((o) => o !== option);
-    } else {
-      mySelections.push(option);
-    }
+    socket.emit("vote:toggle", { slug, option });
   } else {
+    if (rateLocked) return;
     if (mySelections[0] === option) return;
-    mySelections = [option];
+    rateLocked = true;
+    optionsWrapper.classList.add("rate-locked");
+    socket.emit("vote:single", { slug, option });
+    setTimeout(() => {
+      rateLocked = false;
+      optionsWrapper.classList.remove("rate-locked");
+    }, 2000);
   }
-
-  // Optimistic UI update
-  updateSelectedState();
-
-  socket.emit("vote", { slug, prevSelections, newSelections: [...mySelections] });
 }
 
 function updateSelectedState() {

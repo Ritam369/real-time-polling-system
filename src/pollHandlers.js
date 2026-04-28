@@ -1,5 +1,4 @@
 import { redis, publisher } from "./redis.js";
-import { v4 as uuidv4 } from "uuid";
 
 const RATE_LIMIT_MS = 2000;
 
@@ -7,11 +6,12 @@ const RATE_LIMIT_MS = 2000;
 const pollKey = (slug) => `poll:${slug}`;
 const votesKey = (slug) => `poll:${slug}:votes`;
 const rateLimitKey = (slug, socketId) => `ratelimit:${slug}:${socketId}`;
+const socketSelectionsKey = (slug, socketId) => `poll:${slug}:socket:${socketId}`;
 const masterHistoryKey = (name) => `master:${name}:polls`;
 
 export async function createPoll({ title, options, isMultiple, windowSecs, slug, masterName }) {
   const exists = await redis.exists(pollKey(slug));
-  if (exists) return { error: "Slug already taken. Please choose another short-name." };
+  if (exists) return { error: "This short-name is already taken. Please choose another short-name." };
 
   const now = Date.now();
   const poll = {
@@ -57,8 +57,36 @@ export async function getMasterHistory(masterName) {
   return items.map((i) => JSON.parse(i));
 }
 
-export async function handleVote({ slug, socketId, prevSelections, newSelections }) {
-  // Rate limit check
+export async function getSocketSelections(slug, socketId) {
+  const raw = await redis.get(socketSelectionsKey(slug, socketId));
+  return raw ? JSON.parse(raw) : [];
+}
+
+async function publishVoteUpdate(slug) {
+  const votes = await getVotes(slug);
+  await publisher.publish(`poll:${slug}`, JSON.stringify({ type: "vote:update", votes }));
+  return votes;
+}
+
+export async function handleMCQVote({ slug, socketId, option, windowSecs }) {
+  const selections = await getSocketSelections(slug, socketId);
+  const isSelected = selections.includes(option);
+
+  const pipeline = redis.pipeline();
+  if (isSelected) {
+    pipeline.hincrby(votesKey(slug), option, -1);
+    pipeline.set(socketSelectionsKey(slug, socketId), JSON.stringify(selections.filter((o) => o !== option)), "EX", windowSecs + 60);
+  } else {
+    pipeline.hincrby(votesKey(slug), option, 1);
+    pipeline.set(socketSelectionsKey(slug, socketId), JSON.stringify([...selections, option]), "EX", windowSecs + 60);
+  }
+  await pipeline.exec();
+
+  await publishVoteUpdate(slug);
+  return { success: true, action: isSelected ? "remove" : "add" };
+}
+
+export async function handleSingleVote({ slug, socketId, option, windowSecs }) {
   const rlKey = rateLimitKey(slug, socketId);
   const lastVoteTime = await redis.get(rlKey);
   const now = Date.now();
@@ -67,44 +95,32 @@ export async function handleVote({ slug, socketId, prevSelections, newSelections
     return { rateLimited: true };
   }
 
-  const poll = await getPoll(slug);
-  if (!poll || poll.ended) return { error: "Poll not active" };
+  const selections = await getSocketSelections(slug, socketId);
+  const prev = selections[0] || null;
 
-  // Check if poll window has elapsed
-  const elapsed = now - poll.startTime;
-  if (elapsed >= poll.windowSecs * 1000) {
-    await endPoll(slug);
-    return { error: "Poll has ended" };
-  }
-
-  // Compute diffs: options to decrement and increment
-  const toRemove = (prevSelections || []).filter((o) => !(newSelections || []).includes(o));
-  const toAdd = (newSelections || []).filter((o) => !(prevSelections || []).includes(o));
+  if (prev === option) return { noChange: true };
 
   const pipeline = redis.pipeline();
-  toRemove.forEach((opt) => pipeline.hincrby(votesKey(slug), opt, -1));
-  toAdd.forEach((opt) => pipeline.hincrby(votesKey(slug), opt, 1));
+  if (prev) pipeline.hincrby(votesKey(slug), prev, -1);
+  pipeline.hincrby(votesKey(slug), option, 1);
+  pipeline.set(socketSelectionsKey(slug, socketId), JSON.stringify([option]), "EX", windowSecs + 60);
+  pipeline.set(rlKey, String(now), "PX", RATE_LIMIT_MS);
   await pipeline.exec();
 
-  // Clamp negatives to 0 (can happen when same option voted from multiple tabs)
-  const currentVotes = await getVotes(slug);
-  const clampPipeline = redis.pipeline();
-  let needsClamp = false;
-  Object.entries(currentVotes).forEach(([opt, val]) => {
-    if (parseInt(val) < 0) {
-      clampPipeline.hset(votesKey(slug), opt, "0");
-      needsClamp = true;
-    }
-  });
-  if (needsClamp) await clampPipeline.exec();
+  await publishVoteUpdate(slug);
+  return { success: true };
+}
 
-  // Set rate limit timestamp
-  await redis.set(rlKey, String(now), "PX", RATE_LIMIT_MS);
+export async function cleanupSocketVotes(slug, socketId, windowSecs) {
+  const selections = await getSocketSelections(slug, socketId);
+  if (selections.length === 0) return;
 
-  const votes = await getVotes(slug);
-  await publisher.publish(`poll:${slug}`, JSON.stringify({ type: "vote:update", votes }));
+  const pipeline = redis.pipeline();
+  selections.forEach((opt) => pipeline.hincrby(votesKey(slug), opt, -1));
+  pipeline.del(socketSelectionsKey(slug, socketId));
+  await pipeline.exec();
 
-  return { success: true, votes };
+  await publishVoteUpdate(slug);
 }
 
 export async function endPoll(slug) {

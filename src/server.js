@@ -10,7 +10,9 @@ import {
   getPoll,
   getVotes,
   getMasterHistory,
-  handleVote,
+  handleMCQVote,
+  handleSingleVote,
+  cleanupSocketVotes,
   endPoll,
   getRemainingMs,
 } from "./pollHandlers.js";
@@ -80,6 +82,9 @@ subscriber.on("message", (channel, message) => {
 });
 
 // Socket.io
+// Track socket -> { slug, isMultiple, windowSecs } for disconnect cleanup
+const socketPollMap = new Map();
+
 io.on("connection", (socket) => {
   socket.on("poll:join", async (slug) => {
     socket.join(slug);
@@ -93,28 +98,49 @@ io.on("connection", (socket) => {
 
     socket.emit("poll:init", { poll, votes, remainingMs });
 
-    // If poll already ended, immediately notify
     if (poll.ended || remainingMs <= 0) {
       await endPoll(slug);
       socket.emit("poll:ended", votes);
       return;
     }
 
-    // Schedule end on this server instance if not already scheduled
+    socketPollMap.set(socket.id, { slug, isMultiple: poll.isMultiple, windowSecs: poll.windowSecs });
     scheduleEnd(slug, remainingMs);
   });
 
-  socket.on("vote", async ({ slug, prevSelections, newSelections }) => {
-    const result = await handleVote({ slug, socketId: socket.id, prevSelections, newSelections });
-    if (result.rateLimited) {
-      socket.emit("vote:ratelimited");
-    } else if (result.error) {
-      socket.emit("poll:error", result.error);
-    }
-    // vote:update is broadcast via pub/sub to all instances
+  socket.on("vote:toggle", async ({ slug, option }) => {
+    const poll = await getPoll(slug);
+    if (!poll || poll.ended) return socket.emit("poll:error", "Poll not active");
+    const elapsed = Date.now() - poll.startTime;
+    if (elapsed >= poll.windowSecs * 1000) { await endPoll(slug); return; }
+
+    const { action } = await handleMCQVote({ slug, socketId: socket.id, option, windowSecs: poll.windowSecs });
+    socket.emit("vote:accepted", { option, action });
   });
 
-  socket.on("disconnect", () => {});
+  socket.on("vote:single", async ({ slug, option }) => {
+    const poll = await getPoll(slug);
+    if (!poll || poll.ended) return socket.emit("poll:error", "Poll not active");
+    const elapsed = Date.now() - poll.startTime;
+    if (elapsed >= poll.windowSecs * 1000) { await endPoll(slug); return; }
+
+    const result = await handleSingleVote({ slug, socketId: socket.id, option, windowSecs: poll.windowSecs });
+    if (result.rateLimited) {
+      socket.emit("vote:ratelimited");
+    } else {
+      socket.emit("vote:accepted", { option, action: "swap" });
+    }
+  });
+
+  socket.on("disconnect", async () => {
+    const info = socketPollMap.get(socket.id);
+    if (!info) return;
+    socketPollMap.delete(socket.id);
+    const poll = await getPoll(info.slug);
+    if (poll && !poll.ended) {
+      await cleanupSocketVotes(info.slug, socket.id, info.windowSecs);
+    }
+  });
 });
 
 // Per-slug end timers (per server instance, avoids duplicate publishes via Redis ended flag)

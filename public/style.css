@@ -515,6 +515,13 @@ input::placeholder { color: var(--text-muted); }
   border-top: 1px solid var(--border);
 }
 
+/* ── Rate lock (single answer 2s window) ── */
+.options-wrapper.rate-locked .poll-option {
+  pointer-events: none;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* ── Utilities ── */
 .hidden { display: none !important; }
 
